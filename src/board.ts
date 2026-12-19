@@ -62,9 +62,11 @@ export function buildLevelConfig(level: number): LevelConfig {
 
 function shuffleArray<T>(items: T[]): T[] {
   const copy = [...items];
-  for (let i = copy.length - 1; i > 0; i--) {
+  for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
+    const temp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = temp;
   }
   return copy;
 }
@@ -80,6 +82,17 @@ function snapshotBoard(state: BoardState): MoveSnapshot {
     score: state.score,
     comboCount: state.comboCount,
     lastMatchAt: state.lastMatchAt,
+  };
+}
+
+function emptyCombo(state: BoardState): ComboResult {
+  return {
+    matched: false,
+    clearedKind: null,
+    comboCount: state.comboCount,
+    multiplier: Math.max(1, state.comboCount),
+    pointsAwarded: 0,
+    triggerJuice: false,
   };
 }
 
@@ -100,20 +113,22 @@ export function recomputeBlocked(tiles: Tile[]): Tile[] {
   });
 }
 
-function buildSlots(config: LevelConfig, totalTiles: number): Array<{ x: number; y: number; layer: number }> {
+function buildSlots(
+  config: LevelConfig,
+  totalTiles: number
+): Array<{ x: number; y: number; layer: number }> {
   const candidates: Array<{ x: number; y: number; layer: number }> = [];
-  for (let layer = 0; layer < config.layers; layer++) {
+  for (let layer = 0; layer < config.layers; layer += 1) {
     const offset = (layer % 2) * 0.5;
     const maxCol = config.cols - (layer % 2);
     const maxRow = config.rows - (layer % 2);
-    for (let y = 0; y < maxRow; y++) {
-      for (let x = 0; x < maxCol; x++) {
+    for (let y = 0; y < maxRow; y += 1) {
+      for (let x = 0; x < maxCol; x += 1) {
         candidates.push({ x: x + offset, y: y + offset, layer });
       }
     }
   }
   const picked = shuffleArray(candidates).slice(0, totalTiles);
-  // Sort top layers first so early triples stay accessible and avoid deadlocks.
   return picked.sort((a, b) => b.layer - a.layer);
 }
 
@@ -122,7 +137,7 @@ export function createBoardState(level: number): BoardState {
   const pool = WORLD_KINDS[config.world].slice(0, config.distinctKinds);
   const kindDeck: string[] = [];
 
-  for (let i = 0; i < config.tripleSets; i++) {
+  for (let i = 0; i < config.tripleSets; i += 1) {
     const kind = pool[i % pool.length];
     kindDeck.push(kind, kind, kind);
   }
@@ -139,7 +154,6 @@ export function createBoardState(level: number): BoardState {
     blocked: false,
   }));
 
-  // Shuffle kinds in small layer-aware chunks so matching triples sit near the surface.
   const chunkSize = 9;
   for (let start = 0; start < tiles.length; start += chunkSize) {
     const slice = tiles.slice(start, start + chunkSize);
@@ -176,7 +190,13 @@ function resolveTrayTriple(
   state: BoardState,
   tray: TraySlot[],
   nowMs: number
-): { tray: TraySlot[]; combo: ComboResult; score: number; comboCount: number; lastMatchAt: number } {
+): {
+  tray: TraySlot[];
+  combo: ComboResult;
+  score: number;
+  comboCount: number;
+  lastMatchAt: number;
+} {
   const counts = new Map<string, number>();
   for (const slot of tray) {
     counts.set(slot.kind, (counts.get(slot.kind) ?? 0) + 1);
@@ -193,14 +213,7 @@ function resolveTrayTriple(
   if (!matchedKind) {
     return {
       tray,
-      combo: {
-        matched: false,
-        clearedKind: null,
-        comboCount: state.comboCount,
-        multiplier: Math.max(1, state.comboCount),
-        pointsAwarded: 0,
-        triggerJuice: false,
-      },
+      combo: emptyCombo(state),
       score: state.score,
       comboCount: state.comboCount,
       lastMatchAt: state.lastMatchAt,
@@ -242,22 +255,13 @@ export function pickTile(
   tileId: string,
   nowMs: number = Date.now()
 ): { state: BoardState; combo: ComboResult } {
-  const noOp: ComboResult = {
-    matched: false,
-    clearedKind: null,
-    comboCount: state.comboCount,
-    multiplier: Math.max(1, state.comboCount),
-    pointsAwarded: 0,
-    triggerJuice: false,
-  };
-
   if (state.status !== 'playing' || state.tray.length >= TRAY_CAPACITY) {
-    return { state, combo: noOp };
+    return { state, combo: emptyCombo(state) };
   }
 
   const target = state.tiles.find((t) => t.id === tileId && !t.removed && !t.blocked);
   if (!target) {
-    return { state, combo: noOp };
+    return { state, combo: emptyCombo(state) };
   }
 
   const history = [...state.history, snapshotBoard(state)];
@@ -268,12 +272,12 @@ export function pickTile(
   const resolved = resolveTrayTriple(state, inserted, nowMs);
 
   const anyLeftOnBoard = updatedTiles.some((t) => !t.removed);
-  const status: BoardState['status'] =
-    !anyLeftOnBoard && resolved.tray.length === 0
-      ? 'won'
-      : resolved.tray.length >= TRAY_CAPACITY
-        ? 'lost'
-        : 'playing';
+  let status: BoardState['status'] = 'playing';
+  if (!anyLeftOnBoard && resolved.tray.length === 0) {
+    status = 'won';
+  } else if (resolved.tray.length >= TRAY_CAPACITY) {
+    status = 'lost';
+  }
 
   return {
     state: {
@@ -291,7 +295,9 @@ export function pickTile(
 }
 
 export function useUndoBooster(state: BoardState): BoardState {
-  if (state.history.length === 0) return state;
+  if (state.history.length === 0) {
+    return state;
+  }
   const previous = state.history[state.history.length - 1];
   return {
     ...state,
@@ -306,15 +312,21 @@ export function useUndoBooster(state: BoardState): BoardState {
 }
 
 export function useShuffleBooster(state: BoardState): BoardState {
-  if (state.status !== 'playing') return state;
+  if (state.status !== 'playing') {
+    return state;
+  }
   const activeIds = new Set(state.tiles.filter((t) => !t.removed).map((t) => t.id));
   const shuffledKinds = shuffleArray(
     state.tiles.filter((t) => activeIds.has(t.id)).map((t) => t.kind)
   );
   let cursor = 0;
   const tiles = state.tiles.map((tile) => {
-    if (!activeIds.has(tile.id)) return tile;
-    return { ...tile, kind: shuffledKinds[cursor++] };
+    if (!activeIds.has(tile.id)) {
+      return tile;
+    }
+    const nextKind = shuffledKinds[cursor];
+    cursor += 1;
+    return { ...tile, kind: nextKind };
   });
   return {
     ...state,
@@ -327,15 +339,9 @@ export function useHintAutoMatchBooster(
   state: BoardState,
   nowMs: number = Date.now()
 ): { state: BoardState; combo: ComboResult } {
-  const noOp: ComboResult = {
-    matched: false,
-    clearedKind: null,
-    comboCount: state.comboCount,
-    multiplier: Math.max(1, state.comboCount),
-    pointsAwarded: 0,
-    triggerJuice: false,
-  };
-  if (state.status !== 'playing') return { state, combo: noOp };
+  if (state.status !== 'playing') {
+    return { state, combo: emptyCombo(state) };
+  }
 
   const activeTiles = state.tiles.filter((t) => !t.removed);
   const trayCounts = new Map<string, number>();
@@ -343,16 +349,111 @@ export function useHintAutoMatchBooster(
     trayCounts.set(slot.kind, (trayCounts.get(slot.kind) ?? 0) + 1);
   }
 
-  // Prefer a kind already in the tray so we clear a triple with minimal tray growth.
-  const sortedTray = [...trayCounts.entries()].sort((a, b) => b[1] - a[1]);
-  const targetKind = sortedTray[0]?.[0] ?? activeTiles[0]?.kind;
-  
-    persistSaveState(updated);
-  return { save: updated, reward };
+  const sortedTray = Array.from(trayCounts.entries()).sort((a, b) => b[1] - a[1]);
+  const targetKind = sortedTray.length > 0 ? sortedTray[0][0] : activeTiles[0]?.kind;
+  if (!targetKind) {
+    return { state, combo: emptyCombo(state) };
+  }
+
+  const needed = Math.max(1, 3 - (trayCounts.get(targetKind) ?? 0));
+  const candidates = activeTiles
+    .filter((t) => t.kind === targetKind)
+    .sort((a, b) => Number(a.blocked) - Number(b.blocked) || b.layer - a.layer)
+    .slice(0, needed);
+if (candidates.length === 0) {
+return { state, combo: emptyCombo(state) };
 }
-
-
-
-
-
-
+const pickedIds = new Set(candidates.map((c) => c.id));
+const history = [...state.history, snapshotBoard(state)];
+const updatedTiles = recomputeBlocked(
+state.tiles.map((t) => (pickedIds.has(t.id) ? { ...t, removed: true } : t))
+);
+let nextTray = [...state.tray];
+for (const tile of candidates) {
+nextTray = insertIntoTray(nextTray, { tileId: tile.id, kind: tile.kind });
+}
+const resolved = resolveTrayTriple(state, nextTray, nowMs);
+const anyLeftOnBoard = updatedTiles.some((t) => !t.removed);
+const nextStatus: BoardState['status'] =
+!anyLeftOnBoard && resolved.tray.length === 0 ? 'won' : state.status;
+return {
+state: {
+...state,
+tiles: updatedTiles,
+tray: resolved.tray,
+score: resolved.score,
+comboCount: resolved.comboCount,
+lastMatchAt: resolved.lastMatchAt,
+history,
+status: nextStatus,
+},
+combo: resolved.combo,
+};
+}
+export function createDefaultSaveState(): SaveState {
+return {
+currentLevel: 1,
+coins: 150,
+boosters: {
+undo: 2,
+shuffle: 2,
+hint: 2,
+},
+streakDay: 0,
+lastClaimDate: null,
+muted: false,
+};
+}
+export function loadSaveState(): SaveState {
+try {
+const raw = localStorage.getItem(SAVE_KEY);
+if (!raw) {
+return createDefaultSaveState();
+}
+const parsed = JSON.parse(raw) as Partial;
+const defaults = createDefaultSaveState();
+return {
+...defaults,
+...parsed,
+boosters: {
+...defaults.boosters,
+...(parsed.boosters ?? {}),
+},
+};
+} catch {
+return createDefaultSaveState();
+}
+}
+export function persistSaveState(save: SaveState): void {
+try {
+localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+} catch {
+return;
+}
+}
+export function canClaimDailyReward(save: SaveState, todayIso: string): boolean {
+return save.lastClaimDate !== todayIso;
+}
+export function claimDailyReward(
+save: SaveState,
+todayIso: string
+): { save: SaveState; reward: DailyRewardDay | null } {
+if (!canClaimDailyReward(save, todayIso)) {
+return { save, reward: null };
+}
+const nextDay = (save.streakDay % DAILY_REWARDS.length) + 1;
+const reward = DAILY_REWARDS[nextDay - 1];
+const nextBoosters: Record<BoosterType, number> = { ...save.boosters };
+if (reward.booster && reward.boosterAmount) {
+nextBoosters[reward.booster] += reward.boosterAmount;
+}
+const updated: SaveState = {
+...save,
+coins: save.coins + reward.coins,
+boosters: nextBoosters,
+streakDay: nextDay,
+lastClaimDate: todayIso,
+};
+persistSaveState(updated);
+return { save: updated, reward };
+}
