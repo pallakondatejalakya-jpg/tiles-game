@@ -346,4 +346,12 @@ export function useHintAutoMatchBooster(
   // Prefer a kind already in the tray so we clear a triple with minimal tray growth.
   const sortedTray = [...trayCounts.entries()].sort((a, b) => b[1] - a[1]);
   const targetKind = sortedTray[0]?.[0] ?? activeTiles[0]?.kind;
+  
+  persistSaveState(updated);
+  return { save: updated, reward };
+  }
+
+
+
+
 
