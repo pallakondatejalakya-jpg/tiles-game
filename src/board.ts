@@ -60,7 +60,24 @@ export function buildLevelConfig(level: number): LevelConfig {
   };
 }
 
-function shuffleArray<T>(items: T[]): T[] {
+function shuffleStrings(items: string[]): string[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const temp = copy[i];
+    copy[i] = copy[j];
+    copy[j] = temp;
+  }
+  return copy;
+}
+
+interface SlotPos {
+  x: number;
+  y: number;
+  layer: number;
+}
+
+function shuffleSlots(items: SlotPos[]): SlotPos[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i -= 1) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -113,11 +130,8 @@ export function recomputeBlocked(tiles: Tile[]): Tile[] {
   });
 }
 
-function buildSlots(
-  config: LevelConfig,
-  totalTiles: number
-): Array<{ x: number; y: number; layer: number }> {
-  const candidates: Array<{ x: number; y: number; layer: number }> = [];
+function buildSlots(config: LevelConfig, totalTiles: number): SlotPos[] {
+  const candidates: SlotPos[] = [];
   for (let layer = 0; layer < config.layers; layer += 1) {
     const offset = (layer % 2) * 0.5;
     const maxCol = config.cols - (layer % 2);
@@ -128,7 +142,7 @@ function buildSlots(
       }
     }
   }
-  const picked = shuffleArray(candidates).slice(0, totalTiles);
+  const picked = shuffleSlots(candidates).slice(0, totalTiles);
   return picked.sort((a, b) => b.layer - a.layer);
 }
 
@@ -157,7 +171,7 @@ export function createBoardState(level: number): BoardState {
   const chunkSize = 9;
   for (let start = 0; start < tiles.length; start += chunkSize) {
     const slice = tiles.slice(start, start + chunkSize);
-    const shuffledKinds = shuffleArray(slice.map((t) => t.kind));
+    const shuffledKinds = shuffleStrings(slice.map((t) => t.kind));
     slice.forEach((tile, idx) => {
       tile.kind = shuffledKinds[idx];
     });
@@ -197,14 +211,14 @@ function resolveTrayTriple(
   comboCount: number;
   lastMatchAt: number;
 } {
-  const counts = new Map<string, number>();
+  const counts: Record<string, number> = {};
   for (const slot of tray) {
-    counts.set(slot.kind, (counts.get(slot.kind) ?? 0) + 1);
+    counts[slot.kind] = (counts[slot.kind] ?? 0) + 1;
   }
 
   let matchedKind: string | null = null;
-  for (const [kind, count] of counts.entries()) {
-    if (count >= 3) {
+  for (const kind of Object.keys(counts)) {
+    if (counts[kind] >= 3) {
       matchedKind = kind;
       break;
     }
@@ -315,13 +329,12 @@ export function useShuffleBooster(state: BoardState): BoardState {
   if (state.status !== 'playing') {
     return state;
   }
-  const activeIds = new Set(state.tiles.filter((t) => !t.removed).map((t) => t.id));
-  const shuffledKinds = shuffleArray(
-    state.tiles.filter((t) => activeIds.has(t.id)).map((t) => t.kind)
-  );
+  const activeTiles = state.tiles.filter((t) => !t.removed);
+  const activeIds = activeTiles.map((t) => t.id);
+  const shuffledKinds = shuffleStrings(activeTiles.map((t) => t.kind));
   let cursor = 0;
   const tiles = state.tiles.map((tile) => {
-    if (!activeIds.has(tile.id)) {
+    if (!activeIds.includes(tile.id)) {
       return tile;
     }
     const nextKind = shuffledKinds[cursor];
@@ -344,29 +357,28 @@ export function useHintAutoMatchBooster(
   }
 
   const activeTiles = state.tiles.filter((t) => !t.removed);
-  const trayCounts = new Map<string, number>();
+  const trayCounts: Record<string, number> = {};
   for (const slot of state.tray) {
-    trayCounts.set(slot.kind, (trayCounts.get(slot.kind) ?? 0) + 1);
+    trayCounts[slot.kind] = (trayCounts[slot.kind] ?? 0) + 1;
   }
 
-  const sortedTray = Array.from(trayCounts.entries()).sort((a, b) => b[1] - a[1]);
-  const targetKind = sortedTray.length > 0 ? sortedTray[0][0] : activeTiles[0]?.kind;
+  const trayKinds = Object.keys(trayCounts).sort((a, b) => trayCounts[b] - trayCounts[a]);
+  const targetKind = trayKinds.length > 0 ? trayKinds[0] : activeTiles[0]?.kind;
   if (!targetKind) {
-    return { state, combo: emptyCombo(state) };
-  }
-
-  const needed = Math.max(1, 3 - (trayCounts.get(targetKind) ?? 0));
-  const candidates = activeTiles
-    .filter((t) => t.kind === targetKind)
-    .sort((a, b) => Number(a.blocked) - Number(b.blocked) || b.layer - a.layer)
-    .slice(0, needed);
+  return { state, combo: emptyCombo(state) };
+}
+const needed = Math.max(1, 3 - (trayCounts[targetKind] ?? 0));
+const candidates = activeTiles
+.filter((t) => t.kind === targetKind)
+.sort((a, b) => Number(a.blocked) - Number(b.blocked) || b.layer - a.layer)
+.slice(0, needed);
 if (candidates.length === 0) {
 return { state, combo: emptyCombo(state) };
 }
-const pickedIds = new Set(candidates.map((c) => c.id));
+const pickedIds = candidates.map((c) => c.id);
 const history = [...state.history, snapshotBoard(state)];
 const updatedTiles = recomputeBlocked(
-state.tiles.map((t) => (pickedIds.has(t.id) ? { ...t, removed: true } : t))
+state.tiles.map((t) => (pickedIds.includes(t.id) ? { ...t, removed: true } : t))
 );
 let nextTray = [...state.tray];
 for (const tile of candidates) {
@@ -405,23 +417,32 @@ muted: false,
 };
 }
 export function loadSaveState(): SaveState {
+const defaults = createDefaultSaveState();
 try {
 const raw = localStorage.getItem(SAVE_KEY);
 if (!raw) {
-return createDefaultSaveState();
+return defaults;
 }
-const parsed = JSON.parse(raw) as Partial;
-const defaults = createDefaultSaveState();
+const parsed = JSON.parse(raw);
+if (!parsed || typeof parsed !== 'object') {
+return defaults;
+}
+const data = parsed as SaveState;
 return {
-...defaults,
-...parsed,
+currentLevel: typeof data.currentLevel === 'number' ? data.currentLevel : defaults.currentLevel,
+coins: typeof data.coins === 'number' ? data.coins : defaults.coins,
 boosters: {
-...defaults.boosters,
-...(parsed.boosters ?? {}),
+undo: typeof data.boosters?.undo === 'number' ? data.boosters.undo : defaults.boosters.undo,
+shuffle:
+typeof data.boosters?.shuffle === 'number' ? data.boosters.shuffle : defaults.boosters.shuffle,
+hint: typeof data.boosters?.hint === 'number' ? data.boosters.hint : defaults.boosters.hint,
 },
+streakDay: typeof data.streakDay === 'number' ? data.streakDay : defaults.streakDay,
+lastClaimDate: typeof data.lastClaimDate === 'string' ? data.lastClaimDate : null,
+muted: typeof data.muted === 'boolean' ? data.muted : defaults.muted,
 };
 } catch {
-return createDefaultSaveState();
+return defaults;
 }
 }
 export function persistSaveState(save: SaveState): void {
