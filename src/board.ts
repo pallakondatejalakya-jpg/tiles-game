@@ -347,9 +347,10 @@ export function useHintAutoMatchBooster(
   const sortedTray = [...trayCounts.entries()].sort((a, b) => b[1] - a[1]);
   const targetKind = sortedTray[0]?.[0] ?? activeTiles[0]?.kind;
   
-  persistSaveState(updated);
+    persistSaveState(updated);
   return { save: updated, reward };
-  }
+}
+
 
 
 
