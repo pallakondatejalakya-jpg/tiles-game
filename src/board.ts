@@ -47,14 +47,14 @@ export function getWorldForLevel(level: number): WorldId {
 export function buildLevelConfig(level: number): LevelConfig {
   const safeLevel = Math.max(1, level);
   const world = getWorldForLevel(safeLevel);
-  const distinctKinds = Math.min(8, 4 + Math.floor((safeLevel - 1) / 2));
-  const tripleSets = Math.min(18, 6 + safeLevel);
+  const distinctKinds = Math.min(8, 3 + Math.floor((safeLevel - 1) / 3));
+  const tripleSets = Math.min(18, 4 + safeLevel);
   return {
     level: safeLevel,
     world,
     cols: 6,
     rows: 6,
-    layers: Math.min(4, 2 + Math.floor((safeLevel - 1) / 3)),
+    layers: Math.min(4, 2 + Math.floor((safeLevel - 1) / 4)),
     distinctKinds,
     tripleSets,
   };
