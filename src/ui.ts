@@ -55,8 +55,37 @@ const KIND_ICONS: Record<string, string> = {
   pyramid: '🔺',
 };
 
+const missingArtKinds = new Set<string>();
+
 function iconFor(kind: string): string {
   return KIND_ICONS[kind] ?? '⭐';
+}
+
+function appendTileArt(container: HTMLElement, kind: string): void {
+  if (missingArtKinds.has(kind)) {
+    const fallback = document.createElement('span');
+    fallback.className = 'tile-fallback';
+    fallback.textContent = iconFor(kind);
+    container.appendChild(fallback);
+    return;
+  }
+
+  const img = document.createElement('img');
+  img.className = 'tile-art';
+  img.src = `./assets/tiles/${kind}.webp`;
+  img.alt = kind;
+  img.draggable = false;
+  img.decoding = 'async';
+  img.onerror = () => {
+    missingArtKinds.add(kind);
+    if (!container.isConnected) return;
+    img.remove();
+    const fallback = document.createElement('span');
+    fallback.className = 'tile-fallback';
+    fallback.textContent = iconFor(kind);
+    container.appendChild(fallback);
+  };
+  container.appendChild(img);
 }
 
 export function triggerComboFeedback(root: HTMLElement, combo: ComboResult): void {
@@ -119,13 +148,15 @@ export function renderGame(
   const trayWrap = document.createElement('section');
   trayWrap.className = 'tray';
   trayWrap.setAttribute('aria-label', '7-slot holding tray');
-  for (let i = 0; i < TRAY_CAPACITY; i++) {
+  for (let i = 0; i < TRAY_CAPACITY; i += 1) {
     const slotEl = document.createElement('div');
     const item = board.tray[i];
     slotEl.className = item
       ? `tray-slot filled${options.glowKind === item.kind ? ' golden-glow' : ''}`
       : 'tray-slot';
-    slotEl.textContent = item ? iconFor(item.kind) : '';
+    if (item) {
+      appendTileArt(slotEl, item.kind);
+    }
     trayWrap.appendChild(slotEl);
   }
 
@@ -152,7 +183,8 @@ export function renderGame(
     btn.style.width = `${cellPctX}%`;
     btn.style.height = `${cellPctY}%`;
     btn.style.zIndex = String(tile.layer * 20 + Math.round(tile.y * 2));
-    btn.textContent = iconFor(tile.kind);
+    btn.setAttribute('aria-label', tile.kind);
+    appendTileArt(btn, tile.kind);
     btn.disabled = tile.blocked;
     btn.onclick = () => handlers.onPickTile(tile.id);
     grid.appendChild(btn);
@@ -254,3 +286,4 @@ export function renderGame(
     root.appendChild(modal);
   }
 }
+
