@@ -89,20 +89,24 @@ class SoundEngine {
   }
 
   playTap(): void {
-    this.playTone(540, 0.07, 0.09, 'triangle', 680);
+    this.playTone(460, 0.045, 0.085, 'triangle', 760);
+    window.setTimeout(() => this.playTone(920, 0.03, 0.03, 'sine'), 14);
   }
-
   playBlocked(): void {
     this.playTone(170, 0.09, 0.07, 'sine', 135);
+    }
+  
+  playMatch(comboCount: number): void {
+    const semitoneBoost = Math.min(comboCount - 1, 10);
+    const root = 523.25 * Math.pow(2, semitoneBoost / 12);
+    this.playTone(root, 0.14, 0.11, 'triangle');
+    window.setTimeout(() => this.playTone(root * 1.25, 0.16, 0.1, 'triangle'), 50);
+    window.setTimeout(() => this.playTone(root * 1.5, 0.24, 0.11, 'sine'), 100);
+    if (comboCount >= 3) {
+      window.setTimeout(() => this.playTone(root * 2, 0.28, 0.09, 'sine'), 145);
+    }
   }
 
-  playMatch(comboCount: number): void {
-    const semitoneBoost = Math.min(comboCount - 1, 8);
-    const root = 523.25 * Math.pow(2, semitoneBoost / 12);
-    this.playTone(root, 0.14, 0.12, 'triangle');
-    window.setTimeout(() => this.playTone(root * 1.25, 0.16, 0.11, 'triangle'), 55);
-    window.setTimeout(() => this.playTone(root * 1.5, 0.22, 0.12, 'sine'), 110);
-  }
 
   playBooster(): void {
     this.playTone(392, 0.12, 0.1, 'sine', 784);
